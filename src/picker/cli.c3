@@ -10,8 +10,9 @@ import std::io;
 fn void usage() {
 	io::eprintn(
 		`usage: supertools picker [options] ITEM...
-Shows the items in a grid; prints "<index>\t<label>" for the one clicked
-(or picked with arrows + Enter). Esc exits 1 with no output.
+Shows the items in a grid; the user ticks one (click, or arrows) and submits
+(the Submit button, or Enter); prints "<index>\t<label>" for it. An image's
+Zoom button, or Space on a ticked one, zooms it. Esc exits 1 with no output.
 
 items:
   --text LABEL                  a text option
@@ -22,14 +23,15 @@ options:
   --prompt S    heading shown above the grid
   --none LABEL  a "none of these" button; clicking it prints "-1\tLABEL"
   --title S     window title (default "Pick one")
-  --width N     window width in cells (default 100)`
+  --width N     window width in cells (default 125)`
 	);
 }
 
 // run is `supertools picker`: args[0] is the subcommand, options follow.
 fn int run(String[] args) {
-	Model m = { .per_row = 3, .cols = 100 };
+	Model m = { .per_row = 3, .cols = 125, .sel = -1, .zoom = supertools::new_zoom(), .scroll = milktea::spring(0, milktea::spring_feel(260)) };
 	m.items.init(mem); // an uninitialised List would take the temp allocator
+	m.row_h.init(mem);
 	g_model = &m;
 	String title = "Pick one";
 	for (sz i = 1; i < args.len; i++) {
@@ -46,7 +48,7 @@ fn int run(String[] args) {
 			case a == "--cols" && left >= 1:
 				m.per_row = args[++i].to_int() ?? 3;
 			case a == "--width" && left >= 1:
-				m.cols = args[++i].to_int() ?? 100;
+				m.cols = args[++i].to_int() ?? 125;
 			case a == "--none" && left >= 1:
 				m.none = args[++i];
 			case a == "--prompt" && left >= 1:

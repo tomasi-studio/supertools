@@ -179,6 +179,7 @@ fn milktea::Cmd Model.init(&self) @dynamic {
 fn milktea::Cmd Model.update(&self, milktea::Msg msg) @dynamic {
 	switch (msg.kind) {
 		case WINDOW_SIZE:
+			supertools::center_window();
 			milktea::request_redraw();
 		case KEY:
 			milktea::KeyMsg k = msg.key;

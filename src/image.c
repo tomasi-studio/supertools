@@ -45,3 +45,50 @@ unsigned char *supertools_load_image(const char *path, int *out_w, int *out_h) {
 #endif
 
 void supertools_free(void *p) { free(p); }
+
+// supertools_screen_height is the main display's height in points, or 0
+// where it is not known (off macOS).
+// supertools_center_window puts the app's window in the middle of the
+// visible part of its screen (below the menu bar, above the Dock). AppKit's
+// own -center sits a window a third of the way down instead.
+#if defined(__APPLE__)
+#include <objc/runtime.h>
+#include <objc/message.h>
+
+double supertools_screen_height(void) {
+	return CGDisplayBounds(CGMainDisplayID()).size.height;
+}
+
+static id msg(id obj, const char *sel) {
+	return ((id (*)(id, SEL))objc_msgSend)(obj, sel_registerName(sel));
+}
+
+static CGRect rect_msg(id obj, const char *sel) {
+#if defined(__x86_64__)
+	CGRect r;
+	((void (*)(CGRect *, id, SEL))objc_msgSend_stret)(&r, obj, sel_registerName(sel));
+	return r;
+#else
+	return ((CGRect (*)(id, SEL))objc_msgSend)(obj, sel_registerName(sel));
+#endif
+}
+
+void supertools_center_window(void) {
+	id app = msg((id)objc_getClass("NSApplication"), "sharedApplication");
+	id win = app ? msg(msg(app, "windows"), "firstObject") : NULL;
+	if (!win) return;
+	id screen = msg(win, "screen");
+	if (!screen) screen = msg((id)objc_getClass("NSScreen"), "mainScreen");
+	if (!screen) return;
+	CGRect frame = rect_msg(win, "frame");
+	CGRect vis   = rect_msg(screen, "visibleFrame");
+	CGPoint origin = {
+		vis.origin.x + (vis.size.width - frame.size.width) / 2,
+		vis.origin.y + (vis.size.height - frame.size.height) / 2,
+	};
+	((void (*)(id, SEL, CGPoint))objc_msgSend)(win, sel_registerName("setFrameOrigin:"), origin);
+}
+#else
+double supertools_screen_height(void) { return 0; }
+void supertools_center_window(void) {}
+#endif

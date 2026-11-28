@@ -1,6 +1,7 @@
 // picker: a blocking chooser for agents. Shows a grid of options (text,
-// images, or cards of image + title + description) in a window and prints
-// the user's choice to stdout as "<index>\t<label>". Esc cancels: nothing is
+// images, or cards of image + title + description) in a window. The user
+// ticks one, then submits; the choice is printed to stdout as
+// "<index>\t<label>". Each image has a Zoom button. Esc cancels: nothing is
 // printed and the exit code is 1.
 module picker;
 
@@ -32,6 +33,9 @@ const sz GAP_X      = 2; // between tiles, cells
 const sz GAP_Y      = 1; // between grid rows, cells
 const sz CARD_PAD_X = 2; // inside a tile, cells
 const sz CARD_PAD_Y = 1;
+const sz FOOT_H     = 3; // the footer, with None and Submit, cells
+const sz MIN_ROW_H  = 9;  // a grid row's least height before the grid scrolls, cells
+const sz SCROLL_GAP = 16; // kept between a tile scrolled to and the edge, points
 
 struct Model {
 	List{Item} items;
@@ -40,67 +44,108 @@ struct Model {
 	sz per_row;
 	sz cols;
 	sz rows;
-	sz sel;
-	sz scroll; // grid rows scrolled off the top
-	bool follow; // scroll until the selected tile is in view
+	sz sel;               // the ticked item, -1 for none yet
+	milktea::Spring scroll; // points scrolled off the top, when the grid scrolls
+	double scroll_to;     // where scroll is heading
+	List{sz} row_h;       // each grid row's height in points, when it scrolls
+	sz measured_w;        // the viewport width row_h was measured at
+	supertools::Zoom zoom;
 }
 
 Model* g_model;
 
 fn sz Model.header_h(&self) => self.prompt.len > 0 ? 5 : 4;
 
+fn sz Model.grid_rows(&self) => (self.items.len() + self.per_row - 1) / self.per_row;
+
+// fits is whether every grid row gets at least MIN_ROW_H cells when the grid
+// is squeezed into the window. If so nothing scrolls: the images shrink.
+fn bool Model.fits(&self) => (self.rows - self.header_h() - FOOT_H) / self.grid_rows() >= MIN_ROW_H;
+
 // first_rows is a guess at the window's opening height, in cells: there is
 // no window to solve the layout in yet. Past it, layout sizes everything,
-// and a grid that does not fit scrolls.
+// and a grid that does not fit shrinks or scrolls.
 fn sz Model.first_rows(&self) {
 	sz tile_w = (self.cols - 2 * PAD_X) / self.per_row - GAP_X - 2 * CARD_PAD_X;
-	sz h      = self.header_h();
+	sz h      = self.header_h() + FOOT_H;
 	for (sz r = 0; r < self.grid_rows(); r++) {
 		sz row = 1;
 		for (sz i = r * self.per_row; i < (r + 1) * self.per_row && i < (sz)self.items.len(); i++) {
 			Item* it = &self.items[i];
-			sz ih    = glaze::wrapped_line_count(it.title, tile_w) + glaze::wrapped_line_count(it.desc, tile_w);
+			sz ih    = glaze::wrapped_line_count(it.title, tile_w - 4) + glaze::wrapped_line_count(it.desc, tile_w - 4);
 			if (it.image.len) ih += tile_w / 2 + 1;
 			if (ih > row) row = ih;
 		}
 		h += row + 2 * CARD_PAD_Y + GAP_Y;
 	}
-	return h > 44 ? 44 : h;
+	return h; // supertools::window keeps it on screen
 }
 
-fn sz Model.grid_rows(&self) => (self.items.len() + self.per_row - 1) / self.per_row;
+fn sz gap_px() => GAP_Y * supertools::CELL_H;
 
-// keep_visible scrolls the selected tile into view after a key moved it,
-// one grid row a frame, going by where layout put the tile and the window
-// (both click targets) on the last frame.
-fn void Model.keep_visible(&self) {
-	if (!self.follow) return;
-	sz target = self.sel / self.per_row;
-	if (target <= self.scroll) {
-		self.scroll = target;
-		self.follow = false;
-		return;
-	}
-	xray::Rect tile;
-	xray::Rect win;
-	foreach (t : milktea::g_program.click_targets.array_view()) {
-		if (t.id_ptr == &self.items[self.sel]) tile = t.rect;
-		if (t.id_ptr == &self.scroll) win = t.rect;
-	}
-	// Layout squeezes what runs past the window into it, so a tile cut off
-	// at the bottom ends exactly at the window's edge, or has no room at all.
-	if (win.h && (!tile.h || tile.y + tile.h >= win.y + win.h)) {
-		self.scroll++;
-		milktea::request_redraw();
+// vp_w and vp_h are the grid viewport's size in points.
+fn sz Model.vp_w(&self) => (self.cols - 2 * PAD_X) * supertools::CELL_W;
+fn sz Model.vp_h(&self) => (self.rows - (self.header_h() - 1) - FOOT_H) * supertools::CELL_H;
+
+// measure lays the whole grid out once, offscreen, as tall as it needs, to
+// learn each row's height. The window only ever lays out what fits in it,
+// so a scrolling grid is drawn a slice at a time from these heights.
+fn void Model.measure(&self) {
+	sz w = self.vp_w();
+	if (w == self.measured_w && self.row_h.len() == self.grid_rows()) return;
+	milktea::Node* grid = self.rows_node(0, self.grid_rows(), false);
+	grid.solve(xray::new_rect(0, 0, w, (sz)1 << 28), xray::pixel_metrics(supertools::CELL_W, supertools::CELL_H));
+	self.row_h.clear();
+	for (sz r = 0; r < self.grid_rows(); r++) self.row_h.push(grid.child_rect(r).h);
+	self.measured_w = w;
+}
+
+fn sz Model.row_height(&self, sz r) {
+	self.measure();
+	return self.row_h[r];
+}
+
+// row_top is where grid row r starts, in points from the grid's top.
+fn sz Model.row_top(&self, sz r) {
+	sz y = 0;
+	for (sz i = 0; i < r; i++) y += self.row_height(i) + gap_px();
+	return y;
+}
+
+// max_scroll is how far the grid can scroll: how much of it runs past the
+// bottom of its viewport, with a row of room under the last tile.
+fn double Model.max_scroll(&self) {
+	if (self.fits()) return 0;
+	sz over = self.row_top(self.grid_rows()) - gap_px() + supertools::CELL_H - self.vp_h();
+	return over > 0 ? (double)over : 0;
+}
+
+fn void Model.scroll_by(&self, double d, bool precise) {
+	double to = self.scroll_to + d;
+	double max = self.max_scroll();
+	if (to > max) to = max;
+	if (to < 0) to = 0;
+	self.scroll_to = to;
+	// A trackpad already moves smoothly (with momentum): follow it exactly.
+	if (precise) {
+		self.scroll.set(to);
 	} else {
-		self.follow = false;
+		self.scroll.update(to);
 	}
+	milktea::request_redraw();
 }
 
-fn void Model.scroll_by(&self, sz d) {
-	self.scroll += d;
-	if (self.scroll > self.grid_rows() - 1) self.scroll = self.grid_rows() - 1;
-	if (self.scroll < 0) self.scroll = 0;
+// show_sel scrolls the ticked tile's row into view.
+fn void Model.show_sel(&self) {
+	if (self.sel < 0 || self.fits()) return;
+	sz r     = self.sel / self.per_row;
+	double top = (double)self.row_top(r);
+	double h   = (double)self.row_height(r);
+	double vh  = (double)self.vp_h();
+	double d   = 0;
+	if (top - SCROLL_GAP < self.scroll_to) d = top - SCROLL_GAP - self.scroll_to;
+	if (top + h + SCROLL_GAP > self.scroll_to + vh) d = top + h + SCROLL_GAP - vh - self.scroll_to;
+	if (d != 0) self.scroll_by(d, false);
 }
 
 // picture decodes the item's image the first time it is shown. A file that
@@ -124,36 +169,66 @@ fn void none_clicked(void* id, String id_str, sz col, sz row) {
 	libc::exit(0);
 }
 
+fn void submit_clicked(void* id, String id_str, sz col, sz row) {
+	if (g_model.sel >= 0) g_model.choose(g_model.sel);
+}
+
 fn void tile_clicked(void* id, String id_str, sz col, sz row) {
-	g_model.choose((Item*)id - g_model.items.entries);
+	g_model.sel = (Item*)id - g_model.items.entries;
+	milktea::request_redraw();
 }
 
-// thumb is an item's image as a square-ish rounded picture across the tile.
-fn milktea::Node* Model.thumb(&self, Item* it) {
-	return xray::image(self.picture(it)).decorate(xray::solid(supertools::rgb(0x000000)).round(8));
+fn void zoom_btn_clicked(void* id, String id_str, sz col, sz row) {
+	g_model.zoom.open(g_model.picture((Item*)id));
+	milktea::request_redraw();
 }
 
-fn milktea::Node* Model.tile(&self, sz i) {
+fn void zoom_clicked(void* id, String id_str, sz col, sz row) {
+	g_model.zoom.close();
+	milktea::request_redraw();
+}
+
+// thumb is an item's image across the tile. Squeezed into
+// the window, it shrinks to fit and keeps its shape; scrolling, it takes the
+// height its width calls for.
+fn milktea::Node* Model.thumb(&self, Item* it, bool fit) {
+	milktea::Node* img = fit ? xray::image(self.picture(it), CONTAIN).fill(1) : xray::image(self.picture(it));
+	return img.decorate(xray::solid(supertools::rgb(0x000000)).round(8));
+}
+
+// check is the round tick box in front of an item's caption.
+fn milktea::Node* check(bool on) {
+	xray::Decoration d = xray::solid(supertools::rgb(on ? supertools::ACCENT : supertools::BG_BOTTOM)).round(9).padding(0, 4, 0, 4);
+	d = d.with_border(on ? 0 : 2, supertools::rgb(supertools::FAINT));
+	return milktea::text(on ? "✓" : " ", glaze::style().foreground(supertools::rgb(0x0c0d11)).with_bold(true))
+		.width(milktea::cells(1))
+		.decorate(d);
+}
+
+fn String base_name(String path) {
+	sz slash = -1;
+	foreach (i, c : path) if (c == '/') slash = i;
+	return path[slash + 1..];
+}
+
+fn milktea::Node* Model.tile(&self, sz i, bool fit) {
 	Item* it             = &self.items[i];
 	bool selected        = i == self.sel;
 	glaze::Style title_s = glaze::style().foreground(supertools::rgb(supertools::INK)).with_bold(true);
 	glaze::Style desc_s  = glaze::style().foreground(supertools::rgb(supertools::MUTED));
 
 	milktea::Node* body = milktea::vstack();
-	switch (it.kind) {
-		case TEXT:
-			body.add(milktea::text(it.title, title_s));
-		case IMAGE:
-			body.add(self.thumb(it));
-		case CARD:
-			if (it.image.len > 0) {
-				body.add(self.thumb(it));
-			}
-			milktea::Node* caption = milktea::vstack().with_padding(it.image.len > 0 ? 1 : 0, 0, 0, 0)
-				.add(milktea::text(it.title, title_s));
-			if (it.desc.len > 0) caption.add(milktea::text(it.desc, desc_s));
-			body.add(caption);
-	}
+	if (fit) body.fill(1);
+	if (it.image.len > 0) body.add(self.thumb(it, fit));
+
+	String title = it.kind == IMAGE ? base_name(it.image) : it.title;
+	milktea::Node* caption = milktea::vstack().fill(1).add(milktea::text(title, it.kind == IMAGE ? desc_s : title_s));
+	if (it.desc.len > 0) caption.add(milktea::text(it.desc, desc_s));
+	milktea::Node* foot = milktea::hstack().with_gap(2).with_padding(it.image.len > 0 ? 1 : 0, 0, 0, 1)
+		.add(milktea::vstack().add(check(selected)))
+		.add(caption);
+	if (it.image.len > 0) foot.add(milktea::vstack().add(supertools::button("Zoom", &zoom_btn_clicked).ref(it)));
+	body.add(foot);
 
 	xray::Decoration d = xray::solid().round(12);
 	if (selected) {
@@ -164,7 +239,7 @@ fn milktea::Node* Model.tile(&self, sz i) {
 	}
 	return body.with_padding(CARD_PAD_Y, CARD_PAD_X, CARD_PAD_Y, CARD_PAD_X)
 		.style(glaze::style()
-			.background(supertools::rgb(supertools::CARD)), hover: glaze::style()
+			.background(supertools::rgb(selected ? supertools::CARD_HOVER : supertools::CARD)), hover: glaze::style()
 				.background(supertools::rgb(supertools::CARD_HOVER)))
 		.decorate(d)
 		.fill(1)
@@ -173,55 +248,113 @@ fn milktea::Node* Model.tile(&self, sz i) {
 		.on_click(&tile_clicked);
 }
 
+// rows_node is grid rows from up to (not including) to, in a column.
+fn milktea::Node* Model.rows_node(&self, sz from, sz to, bool fit) {
+	milktea::Node* grid = milktea::vstack().with_gap(GAP_Y);
+	for (sz r = from; r < to; r++) {
+		milktea::Node* row = milktea::hstack().with_gap(GAP_X);
+		if (fit) row.fill(1);
+		for (sz c = 0; c < self.per_row; c++) {
+			sz i = r * self.per_row + c;
+			row.add(i < (sz)self.items.len() ? self.tile(i, fit) : milktea::vstack().fill(1));
+		}
+		grid.add(row);
+	}
+	return grid;
+}
+
 fn milktea::Cmd Model.init(&self) @dynamic => null;
 
+fn void Model.move(&self, sz to) {
+	if (to < 0 || to >= (sz)self.items.len()) return;
+	self.sel = to;
+	self.show_sel();
+}
+
 fn milktea::Cmd Model.update(&self, milktea::Msg msg) @dynamic {
-	sz n = self.items.len();
 	switch (msg.kind) {
 		case WINDOW_SIZE:
+			supertools::center_window();
 			self.cols = msg.window_size.width;
 			self.rows = msg.window_size.height;
+			self.scroll_by(0, true); // rows reflow: keep the scroll in range
 		case KEY:
+			if (msg.key.code == CTRL_C) libc::exit(1);
+			bool closing = msg.key.code == ESC || msg.key.code == ENTER
+				|| (msg.key.code == RUNE && (msg.key.rune == ' ' || msg.key.rune == 'q'));
+			if (self.zoom.active()) {
+				if (closing) self.zoom.close();
+				return null;
+			}
+			sz s = self.sel;
 			switch (msg.key.code) {
-				case ESC:
-				case CTRL_C: libc::exit(1);
-				case ENTER: self.choose(self.sel);
-				case LEFT: if (self.sel > 0) self.sel--;
-				case RIGHT: if (self.sel < n - 1) self.sel++;
-				case UP: if (self.sel >= self.per_row) self.sel -= self.per_row;
-				case DOWN: if (self.sel + self.per_row < n) self.sel += self.per_row;
-				case RUNE: if (msg.key.rune == 'q') libc::exit(1);
+				case ESC: libc::exit(1);
+				case ENTER: if (s >= 0) self.choose(s);
+				case LEFT: self.move(s < 0 ? 0 : s - 1);
+				case RIGHT: self.move(s + 1);
+				case UP: self.move(s < 0 ? 0 : s - self.per_row);
+				case DOWN: self.move(s < 0 ? 0 : s + self.per_row);
+				case PAGE_UP: self.scroll_by(-(double)self.vp_h() * 0.9, false);
+				case PAGE_DOWN: self.scroll_by((double)self.vp_h() * 0.9, false);
+				case RUNE:
+					if (msg.key.rune == 'q') libc::exit(1);
+					if (msg.key.rune == ' ' && s >= 0 && self.items[s].image.len) self.zoom.open(self.picture(&self.items[s]));
 				default:
 			}
-			self.follow = true;
 		case MOUSE:
-			if (msg.mouse.button == MOUSE_WHEEL_UP) self.scroll_by(-1);
-			if (msg.mouse.button == MOUSE_WHEEL_DOWN) self.scroll_by(1);
+			milktea::MouseMsg m = msg.mouse;
+			if (self.zoom.active() || self.fits()) break;
+			if (m.button != MOUSE_WHEEL_UP && m.button != MOUSE_WHEEL_DOWN) break;
+			double d = m.scroll_dy != 0 ? -(double)m.scroll_dy : (m.button == MOUSE_WHEEL_UP ? -3.0 : 3.0) * supertools::CELL_H;
+			self.scroll_by(d, m.scroll_precise);
 		default:
 	}
 	return null;
 }
 
 fn milktea::Node* Model.view(&self) @dynamic {
-	milktea::Node* top = supertools::header(
-		self.prompt,
-		"Click to choose  ·  arrows + enter  ·  esc to cancel",
-		self.none.len > 0 ? supertools::button(self.none, &none_clicked) : null
-	);
+	bool fit = self.fits();
+	milktea::Node* top = supertools::header(self.prompt, "Tick one, then submit  ·  arrows, space to zoom, enter  ·  esc to cancel");
+	milktea::Node* buttons = milktea::hstack().fill(1).with_gap(2).with_align(xray::AlignItems.ALIGN_CENTER)
+		.add(milktea::vstack().fill(1));
+	if (self.none.len > 0) buttons.add(supertools::button(self.none, &none_clicked));
+	buttons.add(supertools::button("Submit", &submit_clicked, primary: self.sel >= 0));
 
-	self.keep_visible();
-	milktea::Node* grid = milktea::vstack().with_gap(GAP_Y);
-	for (sz r = self.scroll; r < self.grid_rows(); r++) {
-		milktea::Node* row = milktea::hstack().with_gap(GAP_X);
-		for (sz c = 0; c < self.per_row; c++) {
-			sz i = r * self.per_row + c;
-			row.add(i < (sz)self.items.len() ? self.tile(i) : milktea::vstack().fill(1));
+	// The viewport: the grid squeezed into it, or scrolled by the point.
+	milktea::Node* viewport = milktea::zstack().fill(1).ref(&self.scroll).pointer(xray::PointerShape.ARROW);
+	if (fit) {
+		viewport.add(self.rows_node(0, self.grid_rows(), true).fill(1).with_padding(0, 0, 1, 0));
+	} else {
+		// A stack never lets a child run past its bottom, so the grid is
+		// drawn in two layers: the row cut by the top edge, pulled up, and the
+		// rows after it, starting where that row ends, placed by the heights
+		// measure found. Only rows below the window are left without room. Nothing clips either layer: the
+		// header is painted over them afterwards.
+		sz s  = (sz)self.scroll.value();
+		sz r0 = 0;
+		while (r0 + 1 < self.grid_rows() && self.row_top(r0 + 1) <= s) r0++;
+		sz y0 = self.row_top(r0) - s;
+		sz y1 = y0 + self.row_height(r0) + gap_px();
+		viewport.add(self.rows_node(r0, r0 + 1, false).width(milktea::percent(100)).at(0, y0, PX));
+		if (r0 + 1 < self.grid_rows()) {
+			viewport.add(self.rows_node(r0 + 1, self.grid_rows(), false).width(milktea::percent(100)).at(0, y1, PX));
 		}
-		grid.add(row);
 	}
 
-	return milktea::vstack().with_padding(0, PAD_X, 0, PAD_X).decorate(supertools::background()).ref(&self.scroll)
-		.pointer(xray::PointerShape.ARROW)// a target: keep_visible reads its rect
-		.add(top)
-		.add(grid);
+	sz hh = self.header_h() - 1;
+	milktea::Node* page = milktea::root().decorate(supertools::background())
+		.add(milktea::vstack().fill(1).with_padding(hh, PAD_X, FOOT_H, PAD_X).add(viewport))
+		.add(milktea::vstack().height(milktea::cells(hh)).with_padding(0, PAD_X, 0, PAD_X)
+			.decorate(xray::solid(supertools::rgb(supertools::BG_TOP)))
+			.block_pointer()
+			.add(top))
+		.add(milktea::vstack().fill(1)
+			.add(milktea::vstack().fill(1))
+			.add(milktea::hstack().height(milktea::cells(FOOT_H)).with_padding(0, PAD_X, 0, PAD_X)
+				.with_align(xray::AlignItems.ALIGN_CENTER)
+				.decorate(xray::solid(supertools::rgb(supertools::BG_BOTTOM)))
+				.block_pointer()
+				.add(buttons)));
+	if (milktea::Node* z = self.zoom.layer(&zoom_clicked)) page.add(z);
+	return page;
 }

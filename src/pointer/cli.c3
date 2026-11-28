@@ -88,7 +88,7 @@ fn int run(String[] args) {
 		m.panels[m.n].desc = descs[i];
 		m.n++;
 	}
-	int cols = m.n == 3 ? 150 : 110;
+	int cols = m.n == 3 ? 188 : 138;
 	int rows = m.n == 4 ? 50 : m.n == 3 ? 34 : 42;
 	milktea_gui::run((milktea::Model)&m, supertools::window(title, cols, rows));
 	return 1;

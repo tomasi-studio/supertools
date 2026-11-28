@@ -23,7 +23,8 @@ options:
 
 // run is `supertools view`: args[0] is the subcommand, options follow.
 fn int run(String[] args) {
-	Model m;
+	Model m = { .zoom = supertools::new_zoom() };
+	g_model = &m;
 	String title = "View";
 	for (sz i = 1; i < args.len; i++) {
 		String a = args[i];
@@ -48,7 +49,7 @@ fn int run(String[] args) {
 		usage();
 		return 2;
 	}
-	int cols = m.n == 3 ? 150 : 110;
+	int cols = m.n == 3 ? 188 : 138;
 	int rows = m.n == 4 ? 50 : m.n == 3 ? 34 : 42;
 	milktea_gui::run((milktea::Model)&m, supertools::window(title, cols, rows));
 	return 0;

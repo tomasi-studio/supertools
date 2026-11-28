@@ -14,9 +14,11 @@ import stb_image;
 
 extern fn char* supertools_load_image(ZString path, CInt* w, CInt* h);
 extern fn void supertools_free(void* p);
+extern fn double supertools_screen_height();
+extern fn void supertools_center_window();
 extern fn CInt stbi_write_png(ZString path, CInt w, CInt h, CInt comp, void* data, iptr stride);
 
-const int CELL_W = 10;
+const int CELL_W = 8; // a hair over the font's advance at 17pt: letters sit at their natural spacing
 const int CELL_H = 19;
 
 // Palette
@@ -144,11 +146,60 @@ fn milktea::Node* button(String label, xray::ClickFn on_click, bool primary = fa
 		.on_click(on_click);
 }
 
+// FONT_FILES are where JetBrains Mono may be installed. It is drawn at its
+// SemiBold weight; without it, Menlo Bold, which every Mac has. Both are
+// asked for by name: CoreText swaps a name it does not know for a
+// proportional font, so only a font known to be there is named.
+const String[*] FONT_FILES = {
+	"~/Library/Fonts/JetBrainsMono[wght].ttf",
+	"~/Library/Fonts/JetBrainsMono-SemiBold.ttf",
+	"/Library/Fonts/JetBrainsMono[wght].ttf",
+	"/Library/Fonts/JetBrainsMono-SemiBold.ttf",
+};
+
+// use_font picks the tools' font, unless MILKTEA_FONT names one. Fonts are
+// looked up by name only on macOS; elsewhere milktea's default stays.
+fn void use_font() @local {
+	if (!env::DARWIN) return;
+	if (try want = env::tget_var("MILKTEA_FONT")) {
+		if (want.len) return;
+	}
+	String font = "Menlo-Bold";
+	String home = env::tget_var("HOME") ?? "";
+	foreach (f : FONT_FILES) {
+		String path = f.starts_with("~/") ? string::tformat("%s%s", home, f[1..]) : f;
+		if (file::exists(path)) {
+			font = "JetBrainsMono-SemiBold";
+			break;
+		}
+	}
+	milktea_gui::set_font(font, CELL_W, CELL_H, 17);
+}
+
+// center_window keeps the window in the middle of the screen while it opens:
+// call it on every WINDOW_SIZE. The first second covers the window
+// appearing and settling to its size; after that, where the user drags it
+// is where it stays.
+fn void center_window() {
+	static sz until;
+	sz now = milktea::time_ms();
+	if (!until) until = now + 1000;
+	if (now < until) supertools_center_window();
+}
+
 // window is the options every tool's window shares: borderless, rounded,
 // dragged by its top row, and kept above other windows. Pass it to
 // milktea_gui::run. With SUPERTOOLS_SCREENSHOT set, the first frame is written to
 // that PNG instead.
 fn milktea_gui::GuiOptions window(String title, int cols, int rows) {
+	use_font();
+	// Never taller than 80% of the screen: what does not fit shrinks or
+	// scrolls.
+	double screen_h = supertools_screen_height();
+	if (screen_h > 0) {
+		int max_rows = (int)(screen_h * 0.8 / CELL_H);
+		if (rows > max_rows) rows = max_rows;
+	}
 	return {
 		.screenshot_path = env::tget_var("SUPERTOOLS_SCREENSHOT") ?? "",
 		.title = title,
@@ -162,4 +213,45 @@ fn milktea_gui::GuiOptions window(String title, int cols, int rows) {
 		.corner_radius = 12, // The agent is waiting on these: keep them above the terminal.
 		.always_on_top = true,
 	};
+}
+
+// Zoom is an image blown up over the whole window, fading in and out, with a
+// Close button; the tool closes it on Esc too.
+struct Zoom {
+	xray::Image* img;
+	milktea::Tween t;
+}
+
+const sz ZOOM_PAD = 24; // around the zoomed image, points
+
+fn Zoom new_zoom() => { .t = milktea::tween(0, 160, EASE_OUT_CUBIC) };
+
+fn void Zoom.open(&self, xray::Image* img) {
+	self.img = img;
+	self.t.update(1);
+}
+
+fn void Zoom.close(&self) => self.t.update(0);
+
+// active is whether the zoom is open or opening: keys go to it, not the window.
+fn bool Zoom.active(&self) => self.img && self.t.target != 0;
+
+// layer is the zoom's overlay, for the top of a zstack, or null while it is
+// closed. on_close is what its Close button calls.
+fn milktea::Node* Zoom.layer(&self, xray::ClickFn on_close) {
+	if (!self.img || !self.t.showing()) return null;
+	return milktea::zstack().fill(1)
+		.decorate(xray::solid(rgba(0x000000, 225)))
+		.alpha(self.t.alpha())
+		.block_pointer()
+		.pointer(xray::PointerShape.ARROW)
+		.add(milktea::hstack().fill(1)
+			.add(milktea::vstack().width(xray::pixels(ZOOM_PAD)))
+			.add(milktea::vstack().fill(1)
+				.add(milktea::hstack().with_padding(1, 0, 1, 0)
+					.add(milktea::vstack().fill(1).window_drag())
+					.add(button("Close", on_close)))
+				.add(xray::image(self.img, CONTAIN).fill(1))
+				.add(milktea::vstack().height(xray::pixels(ZOOM_PAD))))
+			.add(milktea::vstack().width(xray::pixels(ZOOM_PAD))));
 }

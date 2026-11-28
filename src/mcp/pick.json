@@ -1,7 +1,7 @@
 {
   "name": "pick",
   "title": "Visual picker",
-  "description": "Show the user a grid of options in a desktop window and wait for them to choose one. Use it when a choice is easier to make by seeing it than reading it: generated images, logos, screenshots, UI or design variants, or short labelled options. Blocks until the user picks, presses the 'none' button, or cancels (Esc). Images are local files in any format macOS can decode (PNG, JPEG, HEIC, WebP, AVIF, GIF, TIFF...); no SVG, PDF or URLs. Only use it in an interactive conversation where the user is present and waiting; never as part of a long-running or autonomous task, where the window would block with nobody to answer.",
+  "description": "Show the user a grid of options in a desktop window and wait for them to choose one. Use it when a choice is easier to make by seeing it than reading it: generated images, logos, screenshots, UI or design variants, or short labelled options. The user can zoom an image to see it full size, then ticks one option and submits. Blocks until the user submits a choice, presses the 'none' button, or cancels (Esc). Images are local files in any format macOS can decode (PNG, JPEG, HEIC, WebP, AVIF, GIF, TIFF...); no SVG, PDF or URLs. Only use it in an interactive conversation where the user is present and waiting; never as part of a long-running or autonomous task, where the window would block with nobody to answer.",
   "inputSchema": {
     "type": "object",
     "properties": {
