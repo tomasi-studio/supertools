@@ -3,6 +3,7 @@
 // serves them all as MCP tools on stdio.
 module main;
 
+import supertools;
 import supertools::mcp;
 import picker;
 import pointer;
@@ -17,6 +18,7 @@ commands:
   pointer  draw on one to four images; print what was marked
   view     show one to four images
   --mcp    serve them as MCP tools on stdio: pick, draw, view
+  -v       print the version
 
 Run a command with no arguments for its options.`
 	);
@@ -34,6 +36,11 @@ fn int main(String[] args) {
 		case "picker": return picker::run(args[1..]);
 		case "pointer": return pointer::run(args[1..]);
 		case "view": return view::run(args[1..]);
+		case "-v":
+		case "--version":
+		case "version":
+			io::printn(supertools::version());
+			return 0;
 		case "-h":
 		case "--help":
 		case "help":

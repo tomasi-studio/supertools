@@ -54,16 +54,14 @@ fn void zoom_clicked(void* id, String id_str, sz col, sz row) {
 fn milktea::Node* spacer(sz w) => milktea::vstack().width(xray::pixels(w));
 
 // card is a panel's share of the row: the image, as big as fits keeping its
-// shape, with a Zoom button on its corner and the caption under it.
+// shape, with a zoom button (a loupe) on its corner and the caption under it.
 fn milktea::Node* Panel.card(&self) {
 	milktea::Node* card = milktea::vstack().fill(1)
 		.decorate(xray::solid(supertools::rgb(supertools::CARD)).round(10)
 			.with_border(1, supertools::rgb(supertools::EDGE)))
 		.add(milktea::zstack().fill(1)
 			.add(xray::image(self.img, CONTAIN).fill(1))
-			.add(milktea::vstack().with_padding(0, 1, 1, 0)
-				.add(supertools::button("Zoom", &panel_clicked).ref(self))
-				.place(xray::JustifyContent.JUSTIFY_END, xray::AlignItems.ALIGN_END)));
+			.add(supertools::zoom_corner(&panel_clicked, self)));
 	if (self.title.len || self.desc.len) {
 		milktea::Node* text = milktea::vstack().fill(1);
 		if (self.title.len) text.add(milktea::text(self.title, glaze::style()

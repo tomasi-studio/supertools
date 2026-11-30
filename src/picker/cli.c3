@@ -11,18 +11,21 @@ fn void usage() {
 	io::eprintn(
 		`usage: supertools picker [options] ITEM...
 Shows the items in a grid; the user ticks one (click, or arrows) and submits
-(the Submit button, or Enter); prints "<index>\t<label>" for it. An image's
-Zoom button, or Space on a ticked one, zooms it. Esc exits 1 with no output.
+(the Submit button, or Enter); prints "<index>\t<label>" for it. With --multi
+they tick any number (click, or Space) and each prints on its own line, in
+order. An image's loupe button, or z (Space too, without --multi), zooms it.
+Esc exits 1 with no output.
 
 items:
   --text LABEL                  a text option
   --image PATH                  an image option (label = PATH)
   --card IMAGE TITLE DESC       a card; IMAGE may be "" (label = TITLE)
 options:
+  --multi       let the user tick any number of items
   --cols N      tiles per row (default 3); fewer = bigger tiles
   --prompt S    heading shown above the grid
   --none LABEL  a "none of these" button; clicking it prints "-1\tLABEL"
-  --title S     window title (default "Pick one")
+  --title S     window title (default "Pick one", "Pick any" with --multi)
   --width N     window width in cells (default 125)`
 	);
 }
@@ -33,7 +36,7 @@ fn int run(String[] args) {
 	m.items.init(mem); // an uninitialised List would take the temp allocator
 	m.row_h.init(mem);
 	g_model = &m;
-	String title = "Pick one";
+	String title = "";
 	for (sz i = 1; i < args.len; i++) {
 		String a = args[i];
 		sz left  = args.len - i - 1;
@@ -45,6 +48,8 @@ fn int run(String[] args) {
 			case a == "--card" && left >= 3:
 				m.items.push({ .kind = CARD, .image = args[i + 1], .title = args[i + 2], .desc = args[i + 3] });
 				i += 3;
+			case a == "--multi":
+				m.multi = true;
 			case a == "--cols" && left >= 1:
 				m.per_row = args[++i].to_int() ?? 3;
 			case a == "--width" && left >= 1:
@@ -64,6 +69,7 @@ fn int run(String[] args) {
 		usage();
 		return 2;
 	}
+	if (!title.len) title = m.multi ? "Pick any" : "Pick one";
 	if (m.per_row < 1) m.per_row = 1;
 	if (m.cols < 30) m.cols = 30;
 	m.rows = m.first_rows();

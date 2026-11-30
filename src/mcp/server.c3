@@ -174,7 +174,9 @@ fn void handle(String server, Tool[] tools, String self_path, String line) @loca
 			supertools::json_str(&r, version);
 			r.append(`,"capabilities":{"tools":{}},"serverInfo":{"name":`);
 			supertools::json_str(&r, server);
-			r.append(`,"version":"1.0.0"}}`);
+			r.append(`,"version":`);
+			supertools::json_str(&r, supertools::version());
+			r.append("}}");
 			reply(id, r.str_view());
 		case "ping":
 			reply(id, "{}");

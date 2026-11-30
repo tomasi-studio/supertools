@@ -18,6 +18,10 @@ extern fn double supertools_screen_height();
 extern fn void supertools_center_window();
 extern fn CInt stbi_write_png(ZString path, CInt w, CInt h, CInt comp, void* data, iptr stride);
 
+// version is the release version, from the VERSION file at the repo root
+// (the release workflow writes it before building).
+fn String version() => ((String)$embed("../VERSION")).trim();
+
 const int CELL_W = 8; // a hair over the font's advance at 17pt: letters sit at their natural spacing
 const int CELL_H = 19;
 
@@ -144,6 +148,48 @@ fn milktea::Node* button(String label, xray::ClickFn on_click, bool primary = fa
 		.decorate(xray::solid().round(8).padding(6, 14, 6, 14).with_border(1, rgb(primary ? ACCENT : EDGE)))
 		.pointer(xray::PointerShape.HAND)
 		.on_click(on_click);
+}
+
+// The loupe, a magnifying glass for zoom buttons: assets/loupe.png, rendered
+// from assets/loupe.svg (rsvg-convert -w 48 -h 48), built into the binary.
+const char[*] LOUPE_PNG = $embed("assets/loupe.png");
+const sz LOUPE_SIZE = 16; // shown at, points
+const sz LOUPE_BTN  = 30; // the round button around it, points
+const sz LOUPE_GAP  = 8;  // between the button and the picture's corner, points
+
+xray::Image* g_loupe @local;
+
+fn xray::Image* loupe() @local {
+	if (g_loupe) return g_loupe;
+	int w, h, n;
+	char* px = stb_image::stbi_load_from_memory(&LOUPE_PNG, LOUPE_PNG.len, &w, &h, &n, 4);
+	if (!px) return g_loupe = placeholder();
+	defer stb_image::stbi_image_free(px);
+	return g_loupe = xray::new_image(px[:(sz)w * h * 4], w, h);
+}
+
+// zoom_corner is a round zoom button with the loupe on it, sitting in the
+// bottom right corner of whatever it is stacked over: add it to a zstack
+// after the picture. ref is what on_click gets as its id.
+fn milktea::Node* zoom_corner(xray::ClickFn on_click, void* ref) {
+	milktea::Node* btn = milktea::zstack()
+		.width(xray::pixels(LOUPE_BTN))
+		.height(xray::pixels(LOUPE_BTN))
+		.style(glaze::style()
+			.background(rgba(0x0c0d11, 170)), hover: glaze::style()
+				.background(rgba(CARD_HOVER, 235)))
+		.decorate(xray::solid().round((float)LOUPE_BTN / 2).with_border(1, rgba(INK, 60)))
+		.add(xray::image(loupe(), CONTAIN)
+			.width(xray::pixels(LOUPE_SIZE))
+			.height(xray::pixels(LOUPE_SIZE))
+			.center())
+		.ref(ref)
+		.pointer(xray::PointerShape.HAND)
+		.on_click(on_click);
+	return milktea::vstack()
+		.add(milktea::hstack().add(btn).add(milktea::vstack().width(xray::pixels(LOUPE_GAP))))
+		.add(milktea::vstack().height(xray::pixels(LOUPE_GAP)))
+		.place(xray::JustifyContent.JUSTIFY_END, xray::AlignItems.ALIGN_END);
 }
 
 // FONT_FILES are where JetBrains Mono may be installed. It is drawn at its

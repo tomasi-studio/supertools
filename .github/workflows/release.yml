@@ -31,7 +31,9 @@ jobs:
             while read -r dep; do c3c fetch "$dep"; done
 
       - name: Build
-        run: c3c build supertools
+        run: |
+          echo "$VERSION" > VERSION
+          c3c build supertools
 
       - name: Package
         run: |

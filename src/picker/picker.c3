@@ -1,8 +1,9 @@
 // picker: a blocking chooser for agents. Shows a grid of options (text,
 // images, or cards of image + title + description) in a window. The user
-// ticks one, then submits; the choice is printed to stdout as
-// "<index>\t<label>". Each image has a Zoom button. Esc cancels: nothing is
-// printed and the exit code is 1.
+// ticks one (or, with multi, any number), then submits; each choice is
+// printed to stdout as a "<index>\t<label>" line. Each image has a zoom
+// button, a loupe on its corner. Esc cancels: nothing is printed and the exit
+// code is 1.
 module picker;
 
 import milktea;
@@ -26,6 +27,7 @@ struct Item {
 	String title;
 	String desc;
 	xray::Image* img; // decoded once, on first show
+	bool ticked;      // in multi mode
 }
 
 const sz PAD_X      = 3; // window side margin, cells
@@ -44,7 +46,8 @@ struct Model {
 	sz per_row;
 	sz cols;
 	sz rows;
-	sz sel;               // the ticked item, -1 for none yet
+	bool multi;           // any number of items can be ticked, not just one
+	sz sel;               // the ticked item (in multi mode, the one the arrows are on), -1 for none yet
 	milktea::Spring scroll; // points scrolled off the top, when the grid scrolls
 	double scroll_to;     // where scroll is heading
 	List{sz} row_h;       // each grid row's height in points, when it scrolls
@@ -155,12 +158,36 @@ fn xray::Image* Model.picture(&self, Item* it) {
 	return it.img;
 }
 
-fn void Model.choose(&self, sz i) {
-	Item* it     = &self.items[i];
-	String label = it.kind == IMAGE ? it.image : it.title;
-	io::printfn("%d\t%s", i, label);
+fn bool Model.is_ticked(&self, sz i) => self.multi ? self.items[i].ticked : i == self.sel;
+
+fn bool Model.can_submit(&self) {
+	for (sz i = 0; i < (sz)self.items.len(); i++) if (self.is_ticked(i)) return true;
+	return false;
+}
+
+// submit prints every ticked item, in order, and exits.
+fn void Model.submit(&self) {
+	if (!self.can_submit()) return;
+	for (sz i = 0; i < (sz)self.items.len(); i++) {
+		if (!self.is_ticked(i)) continue;
+		Item* it = &self.items[i];
+		io::printfn("%d\t%s", i, it.kind == IMAGE ? it.image : it.title);
+	}
 	(void)io::stdout().flush();
 	libc::exit(0);
+}
+
+// tick ticks item i, or in multi mode flips it.
+fn void Model.tick(&self, sz i) {
+	self.sel = i;
+	if (self.multi) self.items[i].ticked = !self.items[i].ticked;
+	milktea::request_redraw();
+}
+
+fn void Model.zoom_item(&self, sz i) {
+	if (i < 0 || !self.items[i].image.len) return;
+	self.zoom.open(self.picture(&self.items[i]));
+	milktea::request_redraw();
 }
 
 fn void none_clicked(void* id, String id_str, sz col, sz row) {
@@ -169,36 +196,32 @@ fn void none_clicked(void* id, String id_str, sz col, sz row) {
 	libc::exit(0);
 }
 
-fn void submit_clicked(void* id, String id_str, sz col, sz row) {
-	if (g_model.sel >= 0) g_model.choose(g_model.sel);
-}
+fn void submit_clicked(void* id, String id_str, sz col, sz row) => g_model.submit();
 
-fn void tile_clicked(void* id, String id_str, sz col, sz row) {
-	g_model.sel = (Item*)id - g_model.items.entries;
-	milktea::request_redraw();
-}
+fn void tile_clicked(void* id, String id_str, sz col, sz row) => g_model.tick((Item*)id - g_model.items.entries);
 
-fn void zoom_btn_clicked(void* id, String id_str, sz col, sz row) {
-	g_model.zoom.open(g_model.picture((Item*)id));
-	milktea::request_redraw();
-}
+fn void zoom_btn_clicked(void* id, String id_str, sz col, sz row) => g_model.zoom_item((Item*)id - g_model.items.entries);
 
 fn void zoom_clicked(void* id, String id_str, sz col, sz row) {
 	g_model.zoom.close();
 	milktea::request_redraw();
 }
 
-// thumb is an item's image across the tile. Squeezed into
-// the window, it shrinks to fit and keeps its shape; scrolling, it takes the
-// height its width calls for.
+// thumb is an item's image across the tile, with the zoom button on its
+// corner. Squeezed into the window, it shrinks to fit and keeps its shape;
+// scrolling, it takes the height its width calls for.
 fn milktea::Node* Model.thumb(&self, Item* it, bool fit) {
 	milktea::Node* img = fit ? xray::image(self.picture(it), CONTAIN).fill(1) : xray::image(self.picture(it));
-	return img.decorate(xray::solid(supertools::rgb(0x000000)).round(8));
+	milktea::Node* pic = milktea::zstack()
+		.add(img.decorate(xray::solid(supertools::rgb(0x000000)).round(8)))
+		.add(supertools::zoom_corner(&zoom_btn_clicked, it));
+	return fit ? pic.fill(1) : pic;
 }
 
-// check is the round tick box in front of an item's caption.
-fn milktea::Node* check(bool on) {
-	xray::Decoration d = xray::solid(supertools::rgb(on ? supertools::ACCENT : supertools::BG_BOTTOM)).round(9).padding(0, 4, 0, 4);
+// check is the tick box in front of an item's caption: round when one item
+// can be ticked, square when any can.
+fn milktea::Node* check(bool on, bool square) {
+	xray::Decoration d = xray::solid(supertools::rgb(on ? supertools::ACCENT : supertools::BG_BOTTOM)).round(square ? 4 : 9).padding(0, 4, 0, 4);
 	d = d.with_border(on ? 0 : 2, supertools::rgb(supertools::FAINT));
 	return milktea::text(on ? "✓" : " ", glaze::style().foreground(supertools::rgb(0x0c0d11)).with_bold(true))
 		.width(milktea::cells(1))
@@ -213,7 +236,8 @@ fn String base_name(String path) {
 
 fn milktea::Node* Model.tile(&self, sz i, bool fit) {
 	Item* it             = &self.items[i];
-	bool selected        = i == self.sel;
+	bool selected        = self.is_ticked(i);
+	bool cursor          = self.multi && i == self.sel; // where the arrows are
 	glaze::Style title_s = glaze::style().foreground(supertools::rgb(supertools::INK)).with_bold(true);
 	glaze::Style desc_s  = glaze::style().foreground(supertools::rgb(supertools::MUTED));
 
@@ -225,9 +249,8 @@ fn milktea::Node* Model.tile(&self, sz i, bool fit) {
 	milktea::Node* caption = milktea::vstack().fill(1).add(milktea::text(title, it.kind == IMAGE ? desc_s : title_s));
 	if (it.desc.len > 0) caption.add(milktea::text(it.desc, desc_s));
 	milktea::Node* foot = milktea::hstack().with_gap(2).with_padding(it.image.len > 0 ? 1 : 0, 0, 0, 1)
-		.add(milktea::vstack().add(check(selected)))
+		.add(milktea::vstack().add(check(selected, self.multi)))
 		.add(caption);
-	if (it.image.len > 0) foot.add(milktea::vstack().add(supertools::button("Zoom", &zoom_btn_clicked).ref(it)));
 	body.add(foot);
 
 	xray::Decoration d = xray::solid().round(12);
@@ -235,7 +258,8 @@ fn milktea::Node* Model.tile(&self, sz i, bool fit) {
 		d = d.with_border(2, supertools::rgb(supertools::ACCENT))
 			.with_shadow(0, 0, 18, supertools::rgba(supertools::ACCENT, 90), 1);
 	} else {
-		d = d.with_border(1, supertools::rgb(supertools::EDGE)).with_shadow(0, 6, 16, supertools::rgba(0x000000, 140));
+		d = d.with_border(cursor ? 2 : 1, supertools::rgb(cursor ? supertools::FAINT : supertools::EDGE))
+			.with_shadow(0, 6, 16, supertools::rgba(0x000000, 140));
 	}
 	return body.with_padding(CARD_PAD_Y, CARD_PAD_X, CARD_PAD_Y, CARD_PAD_X)
 		.style(glaze::style()
@@ -269,6 +293,7 @@ fn void Model.move(&self, sz to) {
 	if (to < 0 || to >= (sz)self.items.len()) return;
 	self.sel = to;
 	self.show_sel();
+	milktea::request_redraw();
 }
 
 fn milktea::Cmd Model.update(&self, milktea::Msg msg) @dynamic {
@@ -289,7 +314,7 @@ fn milktea::Cmd Model.update(&self, milktea::Msg msg) @dynamic {
 			sz s = self.sel;
 			switch (msg.key.code) {
 				case ESC: libc::exit(1);
-				case ENTER: if (s >= 0) self.choose(s);
+				case ENTER: self.submit();
 				case LEFT: self.move(s < 0 ? 0 : s - 1);
 				case RIGHT: self.move(s + 1);
 				case UP: self.move(s < 0 ? 0 : s - self.per_row);
@@ -298,7 +323,15 @@ fn milktea::Cmd Model.update(&self, milktea::Msg msg) @dynamic {
 				case PAGE_DOWN: self.scroll_by((double)self.vp_h() * 0.9, false);
 				case RUNE:
 					if (msg.key.rune == 'q') libc::exit(1);
-					if (msg.key.rune == ' ' && s >= 0 && self.items[s].image.len) self.zoom.open(self.picture(&self.items[s]));
+					if (msg.key.rune == 'z') self.zoom_item(s);
+					if (msg.key.rune == ' ') {
+						// Space ticks in multi mode; with one choice, arrows tick and space zooms.
+						if (self.multi) {
+							if (s >= 0) self.tick(s);
+						} else {
+							self.zoom_item(s);
+						}
+					}
 				default:
 			}
 		case MOUSE:
@@ -314,11 +347,14 @@ fn milktea::Cmd Model.update(&self, milktea::Msg msg) @dynamic {
 
 fn milktea::Node* Model.view(&self) @dynamic {
 	bool fit = self.fits();
-	milktea::Node* top = supertools::header(self.prompt, "Tick one, then submit  ·  arrows, space to zoom, enter  ·  esc to cancel");
+	String hint = self.multi
+		? "Tick any, then submit  ·  arrows, space to tick, z to zoom, enter  ·  esc to cancel"
+		: "Tick one, then submit  ·  arrows, space to zoom, enter  ·  esc to cancel";
+	milktea::Node* top = supertools::header(self.prompt, hint);
 	milktea::Node* buttons = milktea::hstack().fill(1).with_gap(2).with_align(xray::AlignItems.ALIGN_CENTER)
 		.add(milktea::vstack().fill(1));
 	if (self.none.len > 0) buttons.add(supertools::button(self.none, &none_clicked));
-	buttons.add(supertools::button("Submit", &submit_clicked, primary: self.sel >= 0));
+	buttons.add(supertools::button("Submit", &submit_clicked, primary: self.can_submit()));
 
 	// The viewport: the grid squeezed into it, or scrolled by the point.
 	milktea::Node* viewport = milktea::zstack().fill(1).ref(&self.scroll).pointer(xray::PointerShape.ARROW);

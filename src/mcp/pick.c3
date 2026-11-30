@@ -36,6 +36,8 @@ fn String call_pick(String self_path, Object* a) {
 		argv.push("--title");
 		argv.push(title);
 	}
+	bool multi = a.has_key("multiple") && (a.get_bool("multiple") ?? false);
+	if (multi) argv.push("--multi");
 	if (a.has_key("columns")) {
 		argv.push("--cols");
 		argv.push(string::tformat("%d", a.get_int("columns") ?? 3));
@@ -71,18 +73,34 @@ fn String call_pick(String self_path, Object* a) {
 	if (code != 0 || out.len == 0) {
 		return error_result(string::tformat("picker failed (exit %d): %s", code, run.err));
 	}
-	// "<index>\t<label>"
-	sz? tab = out.index_of_char('\t');
-	if (catch tab) return error_result(string::tformat("unexpected picker output: %s", out));
-	long index   = out[:tab].to_long() ?? -2;
-	String label = out[tab + 1..];
-	DString s    = dstring::temp();
-	if (index < 0) {
-		s.append(`{"choice":"none","label":`);
-	} else {
-		s.appendf(`{"choice":"option","index":%d,"label":`, index);
+	// One "<index>\t<label>" line per ticked item; "-1\t<label>" for none.
+	List{long} indices;
+	indices.tinit();
+	List{String} labels;
+	labels.tinit();
+	foreach (line : out.tsplit("\n")) {
+		sz? tab = line.index_of_char('\t');
+		if (catch tab) return error_result(string::tformat("unexpected picker output: %s", out));
+		indices.push(line[:tab].to_long() ?? -2);
+		labels.push(line[tab + 1..]);
 	}
-	supertools::json_str(&s, label);
+	DString s = dstring::temp();
+	if (indices[0] < 0) {
+		s.append(`{"choice":"none","label":`);
+		supertools::json_str(&s, labels[0]);
+	} else if (!multi) {
+		s.appendf(`{"choice":"option","index":%d,"label":`, indices[0]);
+		supertools::json_str(&s, labels[0]);
+	} else {
+		s.append(`{"choice":"option","indices":[`);
+		foreach (i, n : indices) s.appendf(i ? ",%d" : "%d", n);
+		s.append(`],"labels":[`);
+		foreach (i, l : labels) {
+			if (i) s.append(',');
+			supertools::json_str(&s, l);
+		}
+		s.append(']');
+	}
 	s.append('}');
 	return tool_result(s.str_view());
 }
