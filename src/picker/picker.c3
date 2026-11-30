@@ -211,11 +211,10 @@ fn void zoom_clicked(void* id, String id_str, sz col, sz row) {
 // corner. Squeezed into the window, it shrinks to fit and keeps its shape;
 // scrolling, it takes the height its width calls for.
 fn milktea::Node* Model.thumb(&self, Item* it, bool fit) {
-	milktea::Node* img = fit ? xray::image(self.picture(it), CONTAIN).fill(1) : xray::image(self.picture(it));
-	milktea::Node* pic = milktea::zstack()
-		.add(img.decorate(xray::solid(supertools::rgb(0x000000)).round(8)))
+	if (fit) return milktea::zstack().fill(1).add(supertools::fitted_image(self.picture(it), &zoom_btn_clicked, it, 8));
+	return milktea::zstack()
+		.add(xray::image(self.picture(it)).decorate(xray::solid(supertools::rgb(0x000000)).round(8)))
 		.add(supertools::zoom_corner(&zoom_btn_clicked, it));
-	return fit ? pic.fill(1) : pic;
 }
 
 // check is the tick box in front of an item's caption: round when one item
@@ -302,12 +301,14 @@ fn milktea::Cmd Model.update(&self, milktea::Msg msg) @dynamic {
 			supertools::center_window();
 			self.cols = msg.window_size.width;
 			self.rows = msg.window_size.height;
+			self.zoom.resize(self.cols, self.rows);
 			self.scroll_by(0, true); // rows reflow: keep the scroll in range
 		case KEY:
 			if (msg.key.code == CTRL_C) libc::exit(1);
 			bool closing = msg.key.code == ESC || msg.key.code == ENTER
 				|| (msg.key.code == RUNE && (msg.key.rune == ' ' || msg.key.rune == 'q'));
 			if (self.zoom.active()) {
+				if (self.zoom.key(msg.key)) return null;
 				if (closing) self.zoom.close();
 				return null;
 			}
@@ -336,7 +337,11 @@ fn milktea::Cmd Model.update(&self, milktea::Msg msg) @dynamic {
 			}
 		case MOUSE:
 			milktea::MouseMsg m = msg.mouse;
-			if (self.zoom.active() || self.fits()) break;
+			if (self.zoom.active()) {
+				self.zoom.mouse(m);
+				break;
+			}
+			if (self.fits()) break;
 			if (m.button != MOUSE_WHEEL_UP && m.button != MOUSE_WHEEL_DOWN) break;
 			double d = m.scroll_dy != 0 ? -(double)m.scroll_dy : (m.button == MOUSE_WHEEL_UP ? -3.0 : 3.0) * supertools::CELL_H;
 			self.scroll_by(d, m.scroll_precise);

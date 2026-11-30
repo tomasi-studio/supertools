@@ -60,8 +60,7 @@ fn milktea::Node* Panel.card(&self) {
 		.decorate(xray::solid(supertools::rgb(supertools::CARD)).round(10)
 			.with_border(1, supertools::rgb(supertools::EDGE)))
 		.add(milktea::zstack().fill(1)
-			.add(xray::image(self.img, CONTAIN).fill(1))
-			.add(supertools::zoom_corner(&panel_clicked, self)));
+			.add(supertools::fitted_image(self.img, &panel_clicked, self)));
 	if (self.title.len || self.desc.len) {
 		milktea::Node* text = milktea::vstack().fill(1);
 		if (self.title.len) text.add(milktea::text(self.title, glaze::style()
@@ -125,11 +124,15 @@ fn milktea::Cmd Model.update(&self, milktea::Msg msg) @dynamic {
 			return milktea::tick(10);
 		case WINDOW_SIZE:
 			supertools::center_window();
+			self.zoom.resize(msg.window_size.width, msg.window_size.height);
 			milktea::request_redraw();
+		case MOUSE:
+			self.zoom.mouse(msg.mouse);
 		case KEY:
 			milktea::KeyMsg k = msg.key;
 			bool close = k.code == ESC || k.code == ENTER || (k.code == RUNE && (k.rune == 'q' || k.rune == ' '));
 			if (k.code == CTRL_C) libc::exit(0);
+			if (self.zoom.key(k)) return null;
 			if (close && self.zoom.active()) {
 				self.zoom.close();
 			} else if (close) {
