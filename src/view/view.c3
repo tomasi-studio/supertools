@@ -16,8 +16,7 @@ const sz MAX_IMAGES = 4;
 // Layout, points
 const sz PAD       = 30;
 const sz GAP       = 12;
-const sz CAP_PAD   = 10; // above and below a caption
-const sz CAP_PAD_X = 12;
+const sz CAP_PAD   = 10; // between the image and its caption
 
 struct Panel {
 	xray::Image* img;
@@ -59,18 +58,17 @@ fn milktea::Node* Panel.card(&self) {
 	milktea::Node* card = milktea::vstack().fill(1)
 		.decorate(xray::solid(supertools::rgb(supertools::CARD)).round(10)
 			.with_border(1, supertools::rgb(supertools::EDGE)))
+		.with_padding(1, 2, 1, 2) // as the picker's cards: CARD_PAD_Y, CARD_PAD_X
 		.add(milktea::zstack().fill(1)
-			.add(supertools::fitted_image(self.img, &panel_clicked, self)));
+			.add(supertools::fitted_image(self.img, &panel_clicked, self, 4)));
 	if (self.title.len || self.desc.len) {
-		milktea::Node* text = milktea::vstack().fill(1);
+		milktea::Node* text = milktea::vstack();
 		if (self.title.len) text.add(milktea::text(self.title, glaze::style()
 			.foreground(supertools::rgb(supertools::INK))
 			.with_bold(true)));
 		if (self.desc.len) text.add(milktea::text(self.desc, glaze::style()
 			.foreground(supertools::rgb(supertools::MUTED))));
-		card.add(milktea::vstack().height(xray::pixels(CAP_PAD)))
-			.add(milktea::hstack().add(spacer(CAP_PAD_X)).add(text).add(spacer(CAP_PAD_X)))
-			.add(milktea::vstack().height(xray::pixels(CAP_PAD)));
+		card.add(milktea::vstack().height(xray::pixels(CAP_PAD))).add(text);
 	}
 	return card;
 }

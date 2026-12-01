@@ -211,9 +211,9 @@ fn void zoom_clicked(void* id, String id_str, sz col, sz row) {
 // corner. Squeezed into the window, it shrinks to fit and keeps its shape;
 // scrolling, it takes the height its width calls for.
 fn milktea::Node* Model.thumb(&self, Item* it, bool fit) {
-	if (fit) return milktea::zstack().fill(1).add(supertools::fitted_image(self.picture(it), &zoom_btn_clicked, it, 8));
+	if (fit) return milktea::zstack().fill(1).add(supertools::fitted_image(self.picture(it), &zoom_btn_clicked, it, 4));
 	return milktea::zstack()
-		.add(xray::image(self.picture(it)).decorate(xray::solid(supertools::rgb(0x000000)).round(8)))
+		.add(xray::image(self.picture(it)).decorate(xray::solid(supertools::rgb(0x000000)).round(4)))
 		.add(supertools::zoom_corner(&zoom_btn_clicked, it));
 }
 
