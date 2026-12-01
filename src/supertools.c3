@@ -244,7 +244,7 @@ fn void center_window() {
 }
 
 // window is the options every tool's window shares: borderless, rounded,
-// dragged by its top row, and kept above other windows. Pass it to
+// dragged by its top row, and opened in front of other windows. Pass it to
 // milktea_gui::run. With SUPERTOOLS_SCREENSHOT set, the first frame is written to
 // that PNG instead.
 fn milktea_gui::GuiOptions window(String title, int cols, int rows) {
@@ -266,8 +266,9 @@ fn milktea_gui::GuiOptions window(String title, int cols, int rows) {
 		.font_size = 17,
 		.chrome_rows = 1,
 		.hide_window_buttons = true,
-		.corner_radius = 12, // The agent is waiting on these: keep them above the terminal.
-		.always_on_top = true,
+		// Not always on top: a floating window breaks the screenshot tool's
+		// window highlight. milktea brings it in front of the terminal as it opens.
+		.corner_radius = 12,
 	};
 }
 
