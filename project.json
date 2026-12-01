@@ -5,7 +5,7 @@
   "features": ["NO_CONTROL"],
   "linked-libraries": ["z"],
   "dependency-search-paths": ["lib"],
-  "dependencies": ["https://c3.ricar.do/github.com:ricardobeat/milktea@main:6bc84c1940d73fe9fd0bdbdadf1948cb59bcedec34cf454e8f35fc00afdb9151"],
+  "dependencies": ["https://c3.ricar.do/github.com:ricardobeat/milktea@v0.4.0:6bc84c1940d73fe9fd0bdbdadf1948cb59bcedec34cf454e8f35fc00afdb9151"],
   "targets": {
     "supertools": {
       "type": "executable",
