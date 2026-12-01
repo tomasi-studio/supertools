@@ -30,6 +30,7 @@ struct Panel {
 struct Model {
 	Panel[MAX_IMAGES] panels;
 	sz n;
+	sz zoomed; // the panel the zoom shows
 	String prompt;
 	supertools::Zoom zoom;
 }
@@ -37,6 +38,7 @@ struct Model {
 Model* g_model;
 
 fn void panel_clicked(void* id, String id_str, sz col, sz row) {
+	g_model.zoomed = (Panel*)id - &g_model.panels[0];
 	g_model.zoom.open(((Panel*)id).img);
 	milktea::request_redraw();
 }
@@ -130,9 +132,15 @@ fn milktea::Cmd Model.update(&self, milktea::Msg msg) @dynamic {
 			milktea::KeyMsg k = msg.key;
 			bool close = k.code == ESC || k.code == ENTER || (k.code == RUNE && (k.rune == 'q' || k.rune == ' '));
 			if (k.code == CTRL_C) libc::exit(0);
-			if (self.zoom.key(k)) return null;
-			if (close && self.zoom.active()) {
-				self.zoom.close();
+			if (self.zoom.active()) {
+				// Only Esc closes the zoom; left and right go through the images.
+				if (self.zoom.key(k)) return null;
+				if (k.code == ESC) self.zoom.close();
+				sz d = k.code == LEFT ? -1 : k.code == RIGHT ? 1 : 0;
+				if (d != 0 && self.n > 1) {
+					self.zoomed = (self.zoomed + self.n + d) % self.n;
+					self.zoom.show(self.panels[self.zoomed].img);
+				}
 			} else if (close) {
 				libc::exit(0);
 			}

@@ -53,6 +53,7 @@ struct Model {
 	List{sz} row_h;       // each grid row's height in points, when it scrolls
 	sz measured_w;        // the viewport width row_h was measured at
 	supertools::Zoom zoom;
+	sz zoomed; // the item the zoom shows
 }
 
 Model* g_model;
@@ -184,8 +185,22 @@ fn void Model.tick(&self, sz i) {
 	milktea::request_redraw();
 }
 
+// zoom_step shows the next item with an image, d = 1, or the one before,
+// d = -1, in the open zoom, wrapping round.
+fn void Model.zoom_step(&self, sz d) {
+	sz n = self.items.len();
+	for (sz k = 1; k < n; k++) {
+		sz i = ((self.zoomed + d * k) % n + n) % n;
+		if (!self.items[i].image.len) continue;
+		self.zoomed = i;
+		self.zoom.show(self.picture(&self.items[i]));
+		return;
+	}
+}
+
 fn void Model.zoom_item(&self, sz i) {
 	if (i < 0 || !self.items[i].image.len) return;
+	self.zoomed = i;
 	self.zoom.open(self.picture(&self.items[i]));
 	milktea::request_redraw();
 }
@@ -305,11 +320,12 @@ fn milktea::Cmd Model.update(&self, milktea::Msg msg) @dynamic {
 			self.scroll_by(0, true); // rows reflow: keep the scroll in range
 		case KEY:
 			if (msg.key.code == CTRL_C) libc::exit(1);
-			bool closing = msg.key.code == ESC || msg.key.code == ENTER
-				|| (msg.key.code == RUNE && (msg.key.rune == ' ' || msg.key.rune == 'q'));
 			if (self.zoom.active()) {
+				// Only Esc closes the zoom; left and right go through the images.
 				if (self.zoom.key(msg.key)) return null;
-				if (closing) self.zoom.close();
+				if (msg.key.code == ESC) self.zoom.close();
+				sz d = msg.key.code == LEFT ? -1 : msg.key.code == RIGHT ? 1 : 0;
+				if (d != 0) self.zoom_step(d);
 				return null;
 			}
 			sz s = self.sel;

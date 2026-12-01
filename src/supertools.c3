@@ -293,11 +293,17 @@ const double ZOOM_MAX_PX = 8;      // most points one image pixel may take
 fn Zoom new_zoom() => { .t = milktea::tween(0, 160, EASE_OUT_CUBIC), .scale = 1 };
 
 fn void Zoom.open(&self, xray::Image* img) {
+	self.show(img);
+	self.t.update(1);
+}
+
+// show swaps the zoomed image for img, fitted, without fading.
+fn void Zoom.show(&self, xray::Image* img) {
 	self.img = img;
 	self.scale = 1;
 	self.pan_x = self.pan_y = 0;
 	self.dragging = false;
-	self.t.update(1);
+	milktea::request_redraw();
 }
 
 fn void Zoom.close(&self) => self.t.update(0);
@@ -415,7 +421,7 @@ fn milktea::Node* Zoom.layer(&self, xray::ClickFn on_close) {
 			.decorate(xray::solid(rgb(0x000000)))
 			.with_align(xray::AlignItems.ALIGN_CENTER)
 			.add(milktea::vstack().width(xray::pixels(ZOOM_PAD)))
-			.add(milktea::text("scroll or +/- to zoom  ·  drag to pan  ·  0 to fit", glaze::style().foreground(rgb(FAINT))))
+			.add(milktea::text("scroll or +/- to zoom  ·  drag to pan  ·  0 to fit  ·  left/right for the others  ·  esc to close", glaze::style().foreground(rgb(FAINT))))
 			.add(milktea::vstack().fill(1).height(xray::pixels(ZOOM_TOP)).window_drag())
 			.add(button("Close", on_close))
 			.add(milktea::vstack().width(xray::pixels(ZOOM_PAD)))
