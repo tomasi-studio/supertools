@@ -17,6 +17,8 @@ import std::io::file;
 import std::encoding::base64;
 
 const String PROTOCOL_VERSION = "2025-06-18";
+// Sent in the initialize result: how the client's model should use these tools.
+const String INSTRUCTIONS = "These tools open a desktop window to put images or options in front of the user: to show results, ask them to choose, or have them mark something up. They are for the user, not for you: never call them to look at or read a file yourself (use your own file tools for that). view returns at once with nothing; pick and draw block until the user answers, so call them only while the user is present in an interactive conversation, never in a long-running or autonomous task.";
 
 // ToolFn answers a call with the tool's arguments (a JSON object); it returns
 // a result built with tool_result or error_result.
@@ -176,7 +178,9 @@ fn void handle(String server, Tool[] tools, String self_path, String line) @loca
 			supertools::json_str(&r, server);
 			r.append(`,"version":`);
 			supertools::json_str(&r, supertools::version());
-			r.append("}}");
+			r.append(`},"instructions":`);
+			supertools::json_str(&r, INSTRUCTIONS);
+			r.append("}");
 			reply(id, r.str_view());
 		case "ping":
 			reply(id, "{}");
