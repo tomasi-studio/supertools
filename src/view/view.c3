@@ -130,7 +130,7 @@ fn milktea::Cmd Model.update(&self, milktea::Msg msg) @dynamic {
 			self.zoom.mouse(msg.mouse);
 		case KEY:
 			milktea::KeyMsg k = msg.key;
-			bool close = k.code == ESC || k.code == ENTER || (k.code == RUNE && (k.rune == 'q' || k.rune == ' '));
+			bool close = k.code == ESC;
 			if (k.code == CTRL_C) libc::exit(0);
 			if (self.zoom.active()) {
 				// Only Esc closes the zoom; left and right go through the images.
@@ -163,7 +163,7 @@ fn milktea::Node* Model.view(&self) @dynamic {
 	}
 	milktea::Node* base = milktea::vstack().fill(1).decorate(supertools::background())
 		.add(milktea::hstack().add(spacer(PAD))
-			.add(supertools::header(self.prompt, "OK, esc, enter or space to close").fill(1))
+			.add(supertools::header(self.prompt, "OK, esc to close").fill(1))
 			.add(spacer(PAD)))
 		.add(canvas)
 		.add(milktea::hstack().height(milktea::cells(3)).with_align(xray::AlignItems.ALIGN_CENTER)

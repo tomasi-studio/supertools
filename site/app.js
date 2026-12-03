@@ -1160,7 +1160,7 @@
 
     // view
     pgEls.pkPrompt.textContent = cfg.prompt;
-    pgEls.pkSub.textContent = "esc, enter or space to close";
+    pgEls.pkSub.textContent = "esc to close";
     pgEls.pkNone.hidden = false;
     pgEls.pkNone.textContent = "Close";
     pgEls.ptrFooter.hidden = true;
